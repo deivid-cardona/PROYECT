@@ -18,8 +18,8 @@ La propuesta une tres líneas de trabajo: separar los servicios expuestos de los
 
 ## Documentación del proyecto
 
-| [Investigaciones y aplicativos](./investigacion/README.md) | [Equipo y seguimiento](./equipo/README.md) | [Diseño](./wireframes-y-mockups/dise%C3%B1o.md) | [Base de datos](./base-de-datos/README.md) |
-|:---:|:---:|:---:|:---:|
+| [Investigaciones y aplicativos](./investigacion/README.md) | [Equipo y seguimiento](./equipo/README.md) | [Diseño](./wireframes-y-mockups/dise%C3%B1o.md) | [Base de datos](./base-de-datos/README.md) | [Despliegue en Proxmox](./despliegue-proxmox/README.md) |
+|:---:|:---:|:---:|:---:|:---:|
 
 ## Necesidad que aborda
 
