@@ -109,11 +109,28 @@ Documentaré para cada máquina su identificador, plantilla o ISO utilizado, rec
 
 Pendiente. El filtrado con iptables lo aplicaré en `hl-router`, que será la única máquina con una interfaz en cada zona. Documentaré las reglas con su justificación: qué comunicaciones permito entre zonas y cuáles bloqueo. Opcionalmente, `hl-nginx` tendrá un filtrado local propio como segunda capa.
 
-## 9. DNS interno
+## 9. DNS interno y externo
 
 Pendiente. `hl-dns` será el servidor DNS interno del laboratorio. Resolverá los nombres de las máquinas de las redes de Gestión, DMZ y Aplicación.
 
-Cloudflare no sustituirá al DNS interno: gestionará el dominio público y la publicación externa de la web. `hl-dns` seguirá siendo el servidor DNS interno de las máquinas del laboratorio.
+El dominio interno elegido es `hostlock.local`. Los nombres de las máquinas seguirán este formato:
+
+- `hl-router.hostlock.local`
+- `hl-dns.hostlock.local`
+- `hl-bd.hostlock.local`
+- `hl-bkp.hostlock.local`
+- `hl-nube.hostlock.local`
+- `hl-nginx.hostlock.local`
+
+He elegido `hostlock.local` porque es un dominio interno sencillo, no requiere adquirir un dominio público y permite identificar fácilmente los equipos del laboratorio. No modifica el direccionamiento actual: solo define el nombre del espacio DNS que gestionará `hl-dns`.
+
+El sufijo `.local` está reservado para mDNS (*Multicast DNS*), un mecanismo de descubrimiento de dispositivos en una red local. En un entorno empresarial grande podría generar conflictos con servicios que utilizan mDNS, como impresoras o descubrimiento automático de dispositivos.
+
+En este laboratorio se utiliza como dominio interno porque el entorno es controlado, las máquinas usarán `hl-dns` como servidor DNS y no se prevé depender de mDNS para la resolución de nombres. Esta decisión se documenta para que quede claro que es una elección práctica para el proyecto, no una recomendación general para entornos de producción.
+
+Cloudflare se utilizará exclusivamente para el DNS público y la publicación externa de la aplicación web. El dominio público adquirido por el equipo se gestionará en Cloudflare, y el acceso desde Internet se realizará mediante Cloudflare Tunnel hacia `hl-nginx`, situado en la DMZ.
+
+De esta forma se separa el DNS interno del externo: los servicios internos permanecen aislados y solo la aplicación web publicada será accesible desde Internet. Cloudflare no sustituirá al DNS interno ni al firewall.
 
 ## 10. Publicación con Cloudflare
 
