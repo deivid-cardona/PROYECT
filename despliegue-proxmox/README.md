@@ -2,9 +2,9 @@
 
 ## 1. Propósito
 
-Este apartado recoge la infraestructura que se construye en un nodo del clúster Proxmox VE del equipo para alojar el laboratorio de HOSTLOCK. Es independiente de las actividades de clase: aquí se documenta el despliegue del proyecto, no las prácticas realizadas en VirtualBox.
+Este apartado recoge la infraestructura que estoy construyendo en el clúster Proxmox VE del equipo para alojar el laboratorio de HOSTLOCK. Es independiente de las actividades de clase: aquí documento el despliegue del proyecto, no las prácticas realizadas en VirtualBox.
 
-Solo se describe lo que se ha hecho y comprobado. Lo que aún no se ha realizado figura como pendiente.
+Solo describo lo que he hecho y comprobado. Lo que aún no he realizado figura como pendiente.
 
 ## 2. Estado general
 
@@ -12,7 +12,7 @@ Solo se describe lo que se ha hecho y comprobado. Lo que aún no se ha realizado
 |---|---|
 | Revisión del nodo y del clúster | Comprobada |
 | Redes virtuales del laboratorio | Comprobada |
-| Creación de las máquinas virtuales | Pendiente |
+| Creación de máquinas virtuales y contenedores LXC | Pendiente |
 | Router con firewall y DHCP | Pendiente |
 | Publicación con Cloudflare | Pendiente |
 | DNS | Pendiente |
@@ -21,18 +21,31 @@ Solo se describe lo que se ha hecho y comprobado. Lo que aún no se ha realizado
 | Copias de seguridad | Pendiente |
 | Pruebas de segmentación | Pendiente |
 
-## 3. Diseño previsto
+## 3. Criterio de virtualización
 
-Cada máquina cumple una sola función. El router solo lleva firewall y DHCP.
+He decidido utilizar contenedores LXC para la mayoría de los servicios del laboratorio y máquinas virtuales KVM solo en los casos en los que aportan una ventaja real.
 
-| Máquina | Función | Zona | IP prevista |
-|---|---|---|---|
-| hl-router | Firewall y DHCP | Todas | .1 en cada red |
-| hl-dns | DNS | Gestión | 10.10.10.53 |
-| hl-bd | Base de datos | Gestión | 10.10.10.30 |
-| hl-bkp | Copias de seguridad | Gestión | 10.10.10.40 |
-| hl-nube | Aplicación | Aplicación | 10.10.30.81 |
-| hl-nginx | Publicación web | DMZ | 10.10.20.80 |
+Los contenedores LXC son adecuados para servicios Linux ligeros que controlo yo mismo, como DNS, Nginx, la base de datos, la aplicación y las copias de seguridad. Comparten el kernel del host Proxmox, por lo que consumen menos memoria y arrancan más rápido que una máquina virtual completa. Esto me permite aprovechar mejor los recursos disponibles en el nodo.
+
+Las máquinas virtuales las reservo para el router, el firewall y el DHCP, porque es el componente que separa las zonas de red y necesita un aislamiento más fuerte. También utilizaré una VM si necesito ejecutar Docker, Windows, FreeBSD, una aplicación con requisitos especiales del kernel o un entorno con interfaz gráfica.
+
+| Tipo | Cuándo lo utilizo | Motivo |
+|---|---|---|
+| Contenedor LXC | Servicios Linux propios, ligeros y sin Docker | Menor consumo de RAM, arranque rápido y buena integración con Proxmox |
+| Máquina virtual KVM | Router, firewall, DHCP, Docker, Windows o interfaces gráficas | Mayor aislamiento, kernel propio y compatibilidad con más sistemas operativos |
+
+## 4. Diseño previsto
+
+Cada máquina cumple una sola función. El router solo lleva firewall y DHCP; el resto de servicios se separa en contenedores independientes.
+
+| Máquina | Tipo | Función | Zona | IP prevista |
+|---|---|---|---|---|
+| hl-router | VM KVM | Firewall y DHCP | Todas | .1 en cada red |
+| hl-dns | LXC | DNS | Gestión | 10.10.10.53 |
+| hl-bd | LXC | Base de datos | Gestión | 10.10.10.30 |
+| hl-bkp | LXC | Copias de seguridad | Gestión | 10.10.10.40 |
+| hl-nube | LXC | Aplicación | Aplicación | 10.10.30.81 |
+| hl-nginx | LXC | Publicación web | DMZ | 10.10.20.80 |
 
 | Zona | Red | Puente en Proxmox |
 |---|---|---|
@@ -40,11 +53,11 @@ Cada máquina cumple una sola función. El router solo lleva firewall y DHCP.
 | DMZ | 10.10.20.0/24 | vmbr20 |
 | Aplicación | 10.10.30.0/24 | vmbr30 |
 
-Las direcciones y las zonas son una propuesta y se confirmarán con el equipo antes de aplicarlas. La red de gestión del clúster (vmbr0) no se modifica.
+Las direcciones y las zonas son una propuesta y se confirmarán con el equipo antes de aplicarlas. La red de gestión del clúster (`vmbr0`) no se modifica.
 
-## 4. Revisión del nodo
+## 5. Revisión del nodo
 
-El trabajo se realiza en el nodo `nodo2`, que forma parte del clúster `cluster-fp`. Antes de crear nada se revisó su estado con estos comandos:
+El trabajo lo realizo en el nodo `nodo2`, que forma parte del clúster `cluster-fp`. Antes de crear nada revisé su estado con estos comandos:
 
 ```bash
 hostname
@@ -64,15 +77,15 @@ free -h
 | Memoria | 7,6 GiB totales y 5,7 GiB disponibles |
 | Redes existentes | Solo `vmbr0`, usada por la gestión del clúster |
 
-Con dos nodos y dos votos esperados, si uno de ellos queda apagado o sin red el otro pierde el quórum. Por eso no se apaga ni reinicia el otro nodo sin avisar al equipo.
+Con dos nodos y dos votos esperados, si uno queda apagado o sin red el otro pierde el quórum. Por eso no apago ni reinicio el otro nodo sin avisar al equipo.
 
 Los identificadores 101 a 107 ya están en uso en el clúster. Las máquinas del laboratorio utilizarán el rango 201 a 299 para evitar conflictos.
 
 ![Estado del nodo y del clúster](evidencias/01-estado-nodo-cluster.png)
 
-## 5. Redes del laboratorio
+## 6. Redes del laboratorio
 
-Se añadieron tres puentes de Linux al nodo, sin puerto físico, de modo que quedan aislados de la red real. Antes del cambio se guardó una copia de `/etc/network/interfaces`. No se modificó `vmbr0`.
+Añadí tres puentes de Linux al nodo, sin puerto físico, de modo que quedan aislados de la red real. Antes del cambio guardé una copia de `/etc/network/interfaces`. No modifiqué `vmbr0`.
 
 | Puente | Zona | Comentario |
 |---|---|---|
@@ -80,40 +93,42 @@ Se añadieron tres puentes de Linux al nodo, sin puerto físico, de modo que que
 | vmbr20 | DMZ | HOSTLOCK-dmz |
 | vmbr30 | Aplicación | HOSTLOCK-aplicacion |
 
-Cada puente se definió con `bridge-ports none`, `bridge-stp off` y `bridge-fd 0`, y se aplicó con `ifreload -a`. Después se comprobó con `ip -br address | grep vmbr` que aparecen `vmbr0`, `vmbr10`, `vmbr20` y `vmbr30`. Los tres nuevos muestran el estado `UNKNOWN` y solo una dirección IPv6 local, lo habitual en un puente sin puerto físico.
+Cada puente lo definí con `bridge-ports none`, `bridge-stp off` y `bridge-fd 0`, y lo apliqué con `ifreload -a`. Después comprobé con `ip -br address | grep vmbr` que aparecen `vmbr0`, `vmbr10`, `vmbr20` y `vmbr30`. Los tres nuevos muestran el estado `UNKNOWN` y solo una dirección IPv6 local, lo habitual en un puente sin puerto físico.
 
 ![Puentes del laboratorio](evidencias/02-puentes-laboratorio.png)
 
 Para revertir el cambio basta restaurar la copia guardada y ejecutar `ifreload -a`.
 
-## 6. Máquinas virtuales
+## 7. Máquinas virtuales y contenedores LXC
 
-Pendiente. Se documentarán el identificador, los recursos y la red de cada máquina.
+Pendiente. Crearé una VM KVM para `hl-router` y contenedores LXC para `hl-dns`, `hl-bd`, `hl-bkp`, `hl-nube` y `hl-nginx`.
 
-## 7. Firewall y DHCP
+Documentaré para cada máquina su identificador, plantilla o imagen utilizada, recursos asignados, interfaces de red, dirección IP y comprobaciones realizadas.
 
-Pendiente. El filtrado con iptables se aplicará en `hl-router`, que es el único equipo con una interfaz en cada zona. Las reglas se documentarán con su justificación: qué comunicación permiten entre zonas y cuáles bloquean. Opcionalmente, `hl-nginx` tendrá un filtrado local propio como segunda capa.
+## 8. Firewall y DHCP
 
-## 8. Publicación con Cloudflare
+Pendiente. El filtrado con iptables lo aplicaré en `hl-router`, que será la única máquina con una interfaz en cada zona. Documentaré las reglas con su justificación: qué comunicaciones permito entre zonas y cuáles bloqueo. Opcionalmente, `hl-nginx` tendrá un filtrado local propio como segunda capa.
 
-Pendiente. La publicación del servicio web a través de Cloudflare se realizará desde `hl-nginx`, en la DMZ. El resto de máquinas no se publica. Cloudflare actúa como capa adicional delante de Nginx y no sustituye al firewall.
+## 9. Publicación con Cloudflare
 
-El equipo no dispone por ahora de dominio ni de cuenta de Cloudflare. Por eso se plantea esta secuencia:
+Pendiente. La publicación del servicio web a través de Cloudflare la realizaré desde `hl-nginx`, en la DMZ. El resto de máquinas no se publica. Cloudflare actúa como capa adicional delante de Nginx y no sustituye al firewall.
+
+El equipo no dispone por ahora de dominio ni de cuenta de Cloudflare. Por eso planteo esta secuencia:
 
 1. Para la demostración, un túnel rápido (Quick Tunnel) con `cloudflared`, que no requiere cuenta ni dominio. Cloudflare lo orienta a pruebas y desarrollo, y su dirección es aleatoria.
-2. Si se necesita una dirección estable, adquirir un dominio, añadirlo a Cloudflare y crear un túnel con nombre.
+2. Si necesito una dirección estable, adquirir un dominio, añadirlo a Cloudflare y crear un túnel con nombre.
 
 El túnel abre una conexión de salida hacia Cloudflare, por lo que no exige abrir puertos de entrada en la DMZ. Las reglas del router deberán permitir esa salida desde `hl-nginx`.
 
-## 9. Servicios
+## 10. Servicios
 
-Pendiente: DNS, base de datos, Nginx, aplicación y copias de seguridad, cada uno en su máquina.
+Pendiente. Instalaré y configuraré DNS, base de datos, Nginx, la aplicación y las copias de seguridad en contenedores LXC independientes.
 
-## 10. Comprobaciones
+## 11. Comprobaciones
 
-Pendiente. Se comprobarán las comunicaciones permitidas y las bloqueadas entre zonas, y se registrará el resultado real.
+Pendiente. Comprobaré las comunicaciones permitidas y las bloqueadas entre zonas, y registraré el resultado real.
 
-## 11. Resumen de evidencias
+## 12. Resumen de evidencias
 
 | Nº | Evidencia | Estado | Captura |
 |---|---|---|---|
@@ -125,7 +140,7 @@ Pendiente. Se comprobarán las comunicaciones permitidas y las bloqueadas entre 
 | 6 | Publicación con Cloudflare | Pendiente | — |
 | 7 | Pruebas entre zonas | Pendiente | — |
 
-## 12. Limitaciones
+## 13. Limitaciones
 
 El entorno es un laboratorio. Las direcciones, las reglas y las versiones se concretarán durante el desarrollo. El nodo dispone de unos 5,7 GiB de memoria libre, por lo que no puede alojar además un servidor de Wazuh; esa parte exigirá otro nodo o más memoria. Un túnel rápido de Cloudflare no es adecuado para un servicio estable.
 
