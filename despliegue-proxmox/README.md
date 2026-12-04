@@ -12,8 +12,8 @@ Solo describo lo que he hecho y comprobado. Lo que aún no he realizado figura c
 |---|---|
 | Revisión del nodo y del clúster | Comprobada |
 | Redes virtuales del laboratorio | Comprobada |
-| Creación de máquinas virtuales y contenedores LXC | Pendiente |
-| Router con firewall y DHCP | Pendiente |
+| Creación de máquinas virtuales y contenedores LXC | Parcial: creadas `hl-router`, `hl-dns` y `hl-test`; faltan 4 LXC |
+| Router con firewall y DHCP | Parcial: DHCP comprobado; firewall pendiente |
 | DNS interno | Pendiente |
 | Base de datos | Pendiente |
 | Nginx y aplicación | Pendiente |
@@ -46,6 +46,11 @@ Cada máquina cumple una sola función. El router solo lleva firewall y DHCP; el
 | hl-bkp | LXC | Copias de seguridad | Gestión | 10.10.10.40 |
 | hl-nube | LXC | Aplicación | Aplicación | 10.10.30.81 |
 | hl-nginx | LXC | Publicación web | DMZ | 10.10.20.80 |
+| hl-test | LXC | Cliente de pruebas | Gestión | DHCP (10.10.10.100) |
+
+`hl-test` no estaba en el diseño inicial. Es un contenedor que utilizo como cliente de pruebas en la zona de Gestión, por ejemplo para comprobar el DHCP. Su función como cliente de pruebas es la que le asigno en el laboratorio y aún no está confirmada con el equipo.
+
+`hl-router` dispone además de una interfaz en `vmbr0` para conectarse a la red del laboratorio; su dirección no se publica en este documento por ser un repositorio público.
 
 | Zona | Red | Puente en Proxmox |
 |---|---|---|
@@ -101,13 +106,49 @@ Para revertir el cambio basta restaurar la copia guardada y ejecutar `ifreload -
 
 ## 7. Máquinas virtuales y contenedores LXC
 
-Pendiente. Mantendré `hl-router` y `hl-dns` como máquinas virtuales KVM, y crearé contenedores LXC para `hl-bd`, `hl-bkp`, `hl-nube` y `hl-nginx`.
+Estado a 4 de diciembre de 2026. Las máquinas se crearon en `nodo2` con identificadores del rango 201 a 299.
 
-Documentaré para cada máquina su identificador, plantilla o ISO utilizado, recursos asignados, interfaces de red, dirección IP y comprobaciones realizadas.
+| ID | Nombre | Tipo | Sistema | CPU | RAM | Disco | Interfaces |
+|---|---|---|---|---|---|---|---|
+| 201 | hl-router | VM KVM | Debian 13 | 1 | 1024 MB | 8 GB | vmbr0, vmbr10, vmbr20, vmbr30 |
+| 202 | hl-dns | VM KVM | Sin confirmar | 1 | 512 MB | 8 GB | vmbr0, vmbr10 y una segunda interfaz en vmbr0 |
+| 210 | hl-test | LXC sin privilegios | Debian | 1 | 512 MB + 512 MB de swap | 4 GB | vmbr10 (DHCP) |
+
+`hl-dns` tiene una segunda interfaz en `vmbr0` que no estaba en el diseño y está pendiente de revisar. Las tres máquinas están en marcha con `onboot: 0`, es decir, no arrancan solas con el nodo.
+
+En `hl-router`, las interfaces `ens19`, `ens20` y `ens21` tienen las direcciones `10.10.10.1/24`, `10.10.20.1/24` y `10.10.30.1/24`, correspondientes a Gestión, DMZ y Aplicación.
+
+Todavía faltan los contenedores `hl-bd` (203), `hl-bkp` (204), `hl-nube` (205) y `hl-nginx` (206).
+
+![Máquinas creadas](evidencias/03-maquinas-creadas.png)
+
+![Configuración de las máquinas](evidencias/04-configuracion-vms.png)
 
 ## 8. Firewall y DHCP
 
-Pendiente. El filtrado con iptables lo aplicaré en `hl-router`, que será la única máquina con una interfaz en cada zona. Documentaré las reglas con su justificación: qué comunicaciones permito entre zonas y cuáles bloqueo. Opcionalmente, `hl-nginx` tendrá un filtrado local propio como segunda capa.
+### DHCP (comprobado)
+
+`hl-router` ejecuta `isc-dhcp-server`, activo y escuchando en `ens19`, `ens20` y `ens21`.
+
+| Zona | Red | Rango | Puerta de enlace |
+|---|---|---|---|
+| Gestión | 10.10.10.0/24 | .100 a .200 | 10.10.10.1 |
+| DMZ | 10.10.20.0/24 | .100 a .200 | 10.10.20.1 |
+| Aplicación | 10.10.30.0/24 | .100 a .200 | 10.10.30.1 |
+
+El servidor reparte como DNS la dirección `10.10.10.53` (`hl-dns`, todavía sin configurar). La concesión dura 3600 s por defecto y 7200 s como máximo. Los rangos no se solapan con las IP fijas previstas.
+
+`hl-test` recibió `10.10.10.100/24` con ruta por defecto por `10.10.10.1`. El reenvío de paquetes (`ip_forward`) vale `1` en el router; no he comprobado todavía que sea persistente tras un reinicio.
+
+La prueba cubre solo la zona de Gestión. No tengo evidencia de DHCP en DMZ ni en Aplicación.
+
+![DHCP en el cliente](evidencias/05a-dhcp-cliente-hl-test.png)
+
+![DHCP en el servidor](evidencias/05b-dhcp-servidor-hl-router.png)
+
+### Firewall (pendiente)
+
+Las reglas de iptables y el NAT aún no están revisados ni configurados. El filtrado con iptables lo aplicaré en `hl-router`, que será la única máquina con una interfaz en cada zona. Documentaré las reglas con su justificación: qué comunicaciones permito entre zonas y cuáles bloqueo. Opcionalmente, `hl-nginx` tendrá un filtrado local propio como segunda capa.
 
 ## 9. DNS interno y externo
 
@@ -162,9 +203,9 @@ Pendiente. Comprobaré las comunicaciones permitidas y las bloqueadas entre zona
 |---|---|---|---|
 | 1 | Estado del nodo y del clúster | Incorporada | [Ver evidencia](evidencias/01-estado-nodo-cluster.png) |
 | 2 | Puentes del laboratorio | Incorporada | [Ver evidencia](evidencias/02-puentes-laboratorio.png) |
-| 3 | Máquinas creadas | Pendiente | — |
+| 3 | Máquinas creadas | Incorporada | [Lista](evidencias/03-maquinas-creadas.png) y [configuración](evidencias/04-configuracion-vms.png) |
 | 4 | Reglas del firewall | Pendiente | — |
-| 5 | Concesión DHCP en una máquina | Pendiente | — |
+| 5 | Concesión DHCP en una máquina | Incorporada | [Cliente](evidencias/05a-dhcp-cliente-hl-test.png) y [servidor](evidencias/05b-dhcp-servidor-hl-router.png) |
 | 6 | DNS interno | Pendiente | — |
 | 7 | Publicación con Cloudflare | Pendiente | — |
 | 8 | Pruebas entre zonas | Pendiente | — |
@@ -172,6 +213,8 @@ Pendiente. Comprobaré las comunicaciones permitidas y las bloqueadas entre zona
 ## 14. Limitaciones
 
 El entorno es un laboratorio. Las direcciones, las reglas y las versiones se concretarán durante el desarrollo. El nodo dispone de unos 5,7 GiB de memoria libre, por lo que no puede alojar además un servidor de Wazuh; esa parte exigirá otro nodo o más memoria.
+
+Estado a 4 de diciembre de 2026: las máquinas no arrancan automáticamente con el nodo (`onboot: 0`), el DHCP solo se ha probado en la zona de Gestión, y el DNS interno y el firewall siguen sin configurar.
 
 ---
 
